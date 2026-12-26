@@ -1,6 +1,6 @@
 # Package
 
-version       = "0.1.0"
+version       = "0.1.1"
 author        = "zkopt-dev"
 description   = "Nim's utility library"
 license       = "LGPL-3.0-linking-exception"
