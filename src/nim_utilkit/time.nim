@@ -1,4 +1,5 @@
 import strutils
+import tables
 
 type
   Year* = distinct int
@@ -162,44 +163,6 @@ type
     nations*: array[8, CitiNation]
     count*: int
 
-# Scans citiTimeZoneLUT at compile time to build a reverse mapping table.
-# Uses linear search within each TimeZone entry since the enum range is sparse.
-proc buildReverseLUT(): array[TimeZone, CitiNationList] {.compileTime.} =
-  var output: array[TimeZone, CitiNationList]
-  for nation in CitiNation:
-    let tz: TimeZone = citiTimeZoneLUT[nation]
-    var found: bool = false
-    for i in 0 ..< output[tz].count:
-      if output[tz].nations[i] == nation:
-        found = true
-        break
-    if not found and output[tz].count < output[tz].nations.len:
-      output[tz].nations[output[tz].count] = nation
-      inc output[tz].count
-  return output
-
-const reverseTimeZoneLUT*: array[TimeZone, CitiNationList] = buildReverseLUT()
-
-# Returns the list of CitiNations mapped to the given TimeZone.
-# The returned seq is owned by the caller; the LUT is const so a copy is created.
-proc getCitiNations*(tz: TimeZone): seq[CitiNation] {.inline.} =
-  let entry: CitiNationList = reverseTimeZoneLUT[tz]
-  var output: seq[CitiNation] = newSeqOfCap[CitiNation](entry.count)
-  for i in 0 ..< entry.count:
-    output.add(entry.nations[i])
-  return output
-
-template offsetMinutes*(tz: TimeZone): int =
-  cast[int](tz)
-
-template `$`*(tz: TimeZone): string =
-  let m = tz.offsetMinutes
-  let sign = if m >= 0: "+" else: "-"
-  let am = if m >= 0: m else: -m
-  let hh = am div 60
-  let mm = am mod 60
-  sign & (if hh < 10: "0" & $hh else: $hh) & ":" & (if mm < 10: "0" & $mm else: $mm)
-
 const
   citiTimeZoneLUT*: array[CitiNation, TimeZone] = [
     cn_Beijing_China:           tz_UTCp0800,
@@ -280,6 +243,47 @@ const
     cn_Apia_Samoa:              tz_UTCp1300,
     cn_NukuAlofa_Tonga:         tz_UTCp1300,
   ]
+
+template offsetMinutes*(tz: TimeZone): int =
+  cast[int](tz)
+
+
+template offsetKey*(tz: TimeZone): string = $int(tz.offsetMinutes)
+
+proc buildReverseTable(): Table[string, CitiNationList] {.compileTime.} =
+  var output: Table[string, CitiNationList] = initTable[string, CitiNationList](40)
+  for nation in CitiNation:
+    let tz: TimeZone = citiTimeZoneLUT[nation]
+    let key = offsetKey(tz)
+    if not output.hasKey(key):
+      var entry: CitiNationList
+      entry.count = 0
+      output[key] = entry
+    let idx = output[key].count
+    output[key].nations[idx] = nation
+    inc output[key].count
+  output
+
+const reverseTimeZoneLUT*: Table[string, CitiNationList] = buildReverseTable()
+
+proc getCitiNations*(tz: TimeZone): seq[CitiNation] {.inline.} =
+  let key = offsetKey(tz)
+  let entry: CitiNationList = reverseTimeZoneLUT[key]
+  var output: seq[CitiNation] = newSeqOfCap[CitiNation](entry.count)
+
+  if not reverseTimeZoneLUT.hasKey(key):
+    return output
+  for i in 0 ..< entry.count:
+    output.add(entry.nations[i])
+  return output
+
+template `$`*(tz: TimeZone): string =
+  let m = tz.offsetMinutes
+  let sign = if m >= 0: "+" else: "-"
+  let am = if m >= 0: m else: -m
+  let hh = am div 60
+  let mm = am mod 60
+  sign & (if hh < 10: "0" & $hh else: $hh) & ":" & (if mm < 10: "0" & $mm else: $mm)
 
 proc getTimeZone*(c: CitiNation): TimeZone {.inline.} =
   citiTimeZoneLUT[c]
